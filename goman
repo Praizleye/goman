@@ -1,0 +1,91 @@
+#!/usr/bin/env bash
+# Simple Go version manager (goman) with platform detection
+
+set -e
+
+GO_BASE="$HOME/.go"
+GO_VERSIONS="$GO_BASE/versions"
+GO_CURRENT="$GO_BASE/current"
+
+mkdir -p "$GO_VERSIONS"
+
+detect_platform() {
+  local os arch
+  os=$(uname -s | tr '[:upper:]' '[:lower:]')
+  arch=$(uname -m)
+
+  # Normalize values
+  case "$os" in
+    linux) os="linux" ;;
+    darwin) os="darwin" ;;
+    *) echo "Unsupported OS: $os" && exit 1 ;;
+  esac
+
+  case "$arch" in
+    x86_64) arch="amd64" ;;
+    arm64|aarch64) arch="arm64" ;;
+    *) echo "Unsupported architecture: $arch" && exit 1 ;;
+  esac
+
+  echo "${os}-${arch}"
+}
+
+install_go() {
+  local version=$1
+  if [ -z "$version" ]; then
+    echo "Usage: goman install <version>"
+    exit 1
+  fi
+
+  local platform
+  platform=$(detect_platform)
+  local file="go${version}.${platform}.tar.gz"
+  local url="https://go.dev/dl/${file}"
+
+  echo "📦 Downloading Go ${version} for ${platform}..."
+  curl -sSL "$url" -o /tmp/$file
+
+  echo "📂 Extracting..."
+  tar -C "$GO_VERSIONS" -xzf /tmp/$file
+  mv "$GO_VERSIONS/go" "$GO_VERSIONS/go${version}"
+  rm /tmp/$file
+
+  echo "✅ Installed Go ${version}"
+}
+
+use_go() {
+  local version=$1
+  if [ ! -d "$GO_VERSIONS/go${version}" ]; then
+    echo "Go ${version} is not installed!"
+    exit 1
+  fi
+  ln -sfn "$GO_VERSIONS/go${version}" "$GO_CURRENT"
+  echo "🔄 Switched to Go ${version}"
+}
+
+uninstall_go() {
+  local version=$1
+  rm -rf "$GO_VERSIONS/go${version}"
+  echo "🗑️ Removed Go ${version}"
+}
+
+list_go() {
+  echo "Installed Go versions:"
+  ls "$GO_VERSIONS" | sed 's/^/  - /'
+  echo ""
+  echo "Current version:"
+  if [ -L "$GO_CURRENT" ]; then
+    readlink "$GO_CURRENT" | sed "s|$GO_VERSIONS/||"
+  else
+    echo "  (none)"
+  fi
+}
+
+case "$1" in
+  install) install_go "$2" ;;
+  use) use_go "$2" ;;
+  uninstall) uninstall_go "$2" ;;
+  list) list_go ;;
+  *) echo "Usage: goman {install|use|uninstall|list} [version]" ;;
+esac
+
